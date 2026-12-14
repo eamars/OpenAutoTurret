@@ -9,7 +9,10 @@ Runs inside Fusion (through the Fusion MCP script call, read-only). Loads with:
 
 Optional globals set in g before run: UP (tuple), BODIES (list of body names to check, else all
 visible solid bodies of the root component, at most MAXBODIES), INCLUDE_COMPONENTS (True to add
-the bodies of first-level components, for designs whose printed parts live in components).
+the bodies of first-level components, for designs whose printed parts live in components),
+PARTS (list of (name, up) pairs, up as '+Z' etc.: checks the named components or bodies anywhere
+in an assembly, each with its own build direction, in the axes of the part's own component;
+an STL manifest's part names and "up" values plug straight in).
 
 Each body ends in a verdict line: FAIL (would print wrong), WARN (check it on purpose), PASS.
 """
@@ -152,7 +155,9 @@ def check_body(body, up):
                             dia = max(_mm(2 * ed.geometry.radius) for ed in lp.edges if ed.geometry.curveType == CIRCLE)
                             hanging_cb.append((round(h, 2), round(dia, 2)))
             elif c < -0.7072 and _mm(_mm(f.area)) > 1.0:
-                overhangs.append((round(h, 1), round(_mm(_mm(f.area))), round(math.degrees(math.acos(-c)))))
+                top = max(_mm(_dot(_v(k), up) - z0) for k in _corners(f.boundingBox))
+                if top > LAYER + 1e-3:  # an edge break inside the first layer is never supported
+                    overhangs.append((round(h, 1), round(_mm(_mm(f.area))), round(90 - math.degrees(math.acos(-c)))))
         elif st == CYL:
             ax = _unit((g.axis.x, g.axis.y, g.axis.z))
             p, o = _v(f.pointOnFace), _v(g.origin)
@@ -172,15 +177,22 @@ def check_body(body, up):
             elif a < 0.001:
                 hholes[dia] += 1
 
-    # 1. layer grid
-    off = sorted(x for x in levels if not _on_grid(x))
+    # 1. layer grid: the slicer moves an off-grid level by up to half a layer. That matters
+    # (FAIL) only where it leaves less than one layer between two levels; otherwise WARN.
+    lv = sorted(levels)
+    off = [x for x in lv if not _on_grid(x)]
     if off:
-        fail += 1
-        out.append('  FAIL flat levels off the %.1f mm layer grid (mm from bed): %s' % (LAYER, off[:20]))
-    # 2. overhangs
+        thin = [(a, b) for a, b in zip(lv, lv[1:]) if b - a < LAYER - 1e-3]
+        err = max(abs(x - round(x / LAYER) * LAYER) for x in off)
+        if thin:
+            fail += 1
+            out.append('  FAIL levels closer than one layer (mm): %s -- one of them vanishes in the slice' % thin[:10])
+        warn += 1
+        out.append('  WARN flat levels off the %.1f mm layer grid (mm from bed): %s -- the slicer moves each by up to %.2f mm' % (LAYER, off[:20], err))
+    # 2. overhangs: the profile supports anything flatter than 45 deg from horizontal
     if overhangs:
         fail += 1
-        out.append('  FAIL overhangs steeper than 45 deg (h mm, area mm2, deg from vertical): %s' % sorted(overhangs)[:12])
+        out.append('  FAIL overhangs flatter than 45 deg from horizontal, which the slicer will support (h mm, area mm2, deg from horizontal): %s' % sorted(overhangs)[:12])
     # 3. hanging counterbores (ring ceiling around a round hole) -> sacrificial bridge layers
     if hanging_cb:
         warn += 1
@@ -269,14 +281,57 @@ def check_body(body, up):
     return out, fail, warn
 
 
+AXES = {'+X': (1, 0, 0), '-X': (-1, 0, 0), '+Y': (0, 1, 0), '-Y': (0, -1, 0), '+Z': (0, 0, 1), '-Z': (0, 0, -1)}
+
+
+def _find_parts(design, name):
+    """Bodies of the component called `name`, else bodies called `name`, anywhere in the tree.
+    Native bodies, so geometry is in the axes of the part's own component: an STL manifest's
+    "up" names an axis of the part's own component."""
+    root = design.rootComponent
+    for b in root.bRepBodies:
+        if b.name == name and b.isSolid:
+            return [b]
+    by_body = []
+    for occ in root.allOccurrences:
+        comp = occ.component
+        if comp.name == name or comp.name.startswith(name + ' v'):
+            return [b for b in comp.bRepBodies if b.isSolid and b.volume >= 0.01]
+        if not by_body:
+            by_body = [b for b in comp.bRepBodies if b.isSolid and b.name == name]
+    return by_body
+
+
+def _check_and_print(label, body, up):
+    print('BODY %s' % label)
+    if up is None:
+        print('  no outermost flat face to stand on: set UP')
+        return
+    lines, fail, warn = check_body(body, _unit(up))
+    for ln in lines:
+        print(ln)
+    print('  VERDICT %s (%d fail, %d warn)' % ('FAIL' if fail else ('WARN' if warn else 'PASS'), fail, warn))
+
+
 def run(_context: str):
     t0 = time.time()
     app = adsk.core.Application.get()
-    design = adsk.fusion.Design.cast(app.activeProduct)
+    # the document may be open in another workspace (Animation): take its design product
+    design = adsk.fusion.Design.cast(app.activeDocument.products.itemByProductType('DesignProductType'))
     g = globals()
     up_cfg = g.get('UP')
     names = g.get('BODIES')
     print('doc %s' % app.activeDocument.name)
+    parts = g.get('PARTS')  # [(name, '+Z'), ...]: check named parts anywhere in the tree
+    if parts:
+        for name, up in parts:
+            found = _find_parts(design, name)
+            if not found:
+                print('PART %s: not found' % name)
+            for b in found:
+                _check_and_print('%s / %s' % (name, b.name), b, AXES.get(up, up))
+        print('elapsed %.1fs' % (time.time() - t0))
+        return
     bodies = [b for b in design.rootComponent.bRepBodies if b.isSolid and b.isVisible]
     if g.get('INCLUDE_COMPONENTS'):  # off by default: inserted parts (Pi, camera, screws) are not printed
         for occ in design.rootComponent.occurrences:
@@ -289,12 +344,5 @@ def run(_context: str):
         if b.volume < 0.01:  # < 10 mm3: markers, not parts
             continue
         up = tuple(up_cfg) if up_cfg else _guess_up(b)
-        print('BODY %s' % b.name)
-        if up is None:
-            print('  no outermost flat face to stand on: set UP')
-            continue
-        lines, fail, warn = check_body(b, _unit(up))
-        for ln in lines:
-            print(ln)
-        print('  VERDICT %s (%d fail, %d warn)' % ('FAIL' if fail else ('WARN' if warn else 'PASS'), fail, warn))
+        _check_and_print(b.name, b, up)
     print('elapsed %.1fs' % (time.time() - t0))

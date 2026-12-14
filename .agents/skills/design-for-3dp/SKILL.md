@@ -231,11 +231,24 @@ def run(_context: str):
     g['run']('')
 ```
 
-Optional keys: `'BODIES': ['name', ...]`; `'INCLUDE_COMPONENTS': True` when the printed bodies
-live in components. By default it skips them, because inserted boards and screws aren't printed.
+Optional keys:
+- `'BODIES': ['name', ...]`.
+- `'INCLUDE_COMPONENTS': True` when the printed bodies live in components. By default it skips
+  them, because inserted boards and screws aren't printed.
+- `'PARTS': [('name', '+Z'), ...]` checks named components or bodies anywhere in a large
+  assembly, each in its own component's axes and with its own build direction. A repository
+  that publishes STLs from an assembly through an `stl_manifest.json` (OpenTrickler does) can
+  pass the manifest's part names and "up" values straight in.
+
 Always give `UP` when you know it: the guess picks the largest outermost flat face and can be
-wrong. A WARN is a question for you to answer on purpose (a bearing bore is a legitimate odd
-hole); a FAIL means the part will not print as drawn.
+wrong.
+
+- **FAIL**: the print will differ from the drawing in a way that matters: an overhang the slicer
+  will support, or a step under one layer that vanishes.
+- **WARN**: a question to answer on purpose. A bearing bore is a legitimate odd hole; a bridge
+  the manual tells the user to print is a legitimate wide ceiling; a level off the grid moves
+  by the stated amount.
+- **info**: context only.
 
 ## Working through the Fusion MCP without blocking it
 
