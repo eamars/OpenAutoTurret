@@ -161,7 +161,10 @@ smaller, joint precision matters more, and this section should be redone with th
 | MyActuator RH | — | rejected: 17-bit output encoder, 36″ CAN position step | — |
 | Leaderdrive 绿的谐波 KAH / KAT | either | to ask: is the encoder on the output? | HDP-001 §8.5 |
 | Leadshine 雷赛 RJ1 / RJH | either | to ask: encoder bits | HDP-001 §8.5 |
-| HD SHA-20 integrated, EYOU PH17/20, Honpine HPJM-RE, Infranor RJM, Synapticon, Rozum and others | — | out (HDP-001 §8.5) | — |
+| **EYOU 意优 PHU17-101 B**, 2026-12-20 | pitch | **lead for pitch on price**: ¥2,275 with brake, 19 bit, 16 / 8 kHz loops, 10.8 mm bore (HDP-001 §8.10) | the owner asks EYOU §8.10's questions (G2, the bus position unit, classic CAN, brake torque), or buys one unit for the bench test there |
+| EYOU 意优 RHU25L-80, 2026-12-20 | yaw | **to ask**: 18 mm bore, Ø80 × 80.5 mm, 1.27 kg, size 20 class torque, 19 bit; on the maker's site only, unpriced (HDP-001 §8.10) | price and lead time, with §8.10's questions; position past ±180° is the FAQ's ±2³¹, unit to confirm |
+| EYOU 意优 PH17 / PH20 / PH25, and PHU20 on yaw | — | out (2026-12-20): PH is 18 bit (A4) and costs ¥1,500 more than its PHU successor; PH and PHU bores are 10.8 / 13 mm, short of yaw's 15 mm (F5), unless the owner allows thin cables through 13 mm | — |
+| HD SHA-20 integrated, Honpine HPJM-RE, Infranor RJM, Synapticon, Rozum and others | — | out (HDP-001 §8.5) | — |
 
 ## 8. Open for the owner
 
@@ -206,7 +209,8 @@ about 0.3 MOA on both axes. Gates that a candidate fails are shown as conditions
 | 4 | Juxie R68 Lite (MZ17-mini) | strain-wave 17 | 1.5–4k | owner: eRob ≈ 2× MZ17; Juxie's Lite line starts at 699 CNY (R48-Lite) | both | 10–14″ (19.8″ bus step) | 0.23–0.29 | position covers one turn (yaw); no brake (D5) |
 | 5 | Juxie R68 DNN (MZ17) | strain-wave 17 | 1.5–4k | as #4 | pitch (Ø12 bore) | 10–14″ | 0.23–0.29 | as #4; 19-bit encoder |
 | 6 | Juxie R83 (MZ20) | strain-wave 20 | 3–6k | class, from #4 | yaw | 10–14″ (if it has the R68's protocol) | 0.23–0.29 | as #4 |
-| 7 | EYOU 意优 PH17 / PH20, CANopen | strain-wave 17 / 20 | 3–5k | overseas USD 700–1,300 | both (bore 11–18 mm: sources disagree) | 3–4″ if the loop is on the output encoder, 10–17″ if not | 0.18–0.33 | which encoder closes the loop; 19-bit (A4) |
+| 7 | EYOU 意优 PHU17-101 / PHU20, CANopen (2026-12-20; PH17 / PH20 before) | strain-wave 17 / 20 | **2.1–2.5k** | official Taobao shop, 2026-12-20 (PH: 3.6–4.2k) | pitch (PHU17); yaw only through 13 mm (F5 ✗) | 3–4″ if the loop is on the output encoder, 10–17″ if not | 0.18–0.33 | which encoder closes the loop (G2); the bus position unit (HDP-001 §8.10) |
+| 7a | EYOU 意优 RHU25L-80 | strain-wave, size 20 class | ? | not published | yaw (18 mm) | as #7 | 0.18–0.34 | as #7, and the price |
 | 8 | MyActuator RH-20 | strain-wave 20 | 4–7k | overseas USD 930–1,700 | both | 17–20″ (36″ bus step, 17-bit) | 0.33–0.37 | the bus step (G1) |
 | 9 | Leaderdrive 绿的 KAH + KDE drive | strain-wave | 5–10k | class; the gear alone lists at 1.1–3.4k | both | 2–4″ (output loop) or 10–17″ | 0.17–0.33 | is the encoder on the output? |
 | 10 | Leadshine 雷赛 RJ1 / RJH | strain-wave | 3–6k | class; "economy" line, 35% below imports (the maker) | both | 10–20″ (±36″ repeatability) | 0.23–0.37 | encoder bits |
@@ -225,9 +229,9 @@ about 0.3 MOA on both axes. Gates that a candidate fails are shown as conditions
 |---|---|---|---|---|---|
 | eRob90 + eRob90 | 14–20k | 0.17 / 0.17 | 0.24 MOA | ✓ | ✓ |
 | eRob90 + eRob80 | 12–18k | 0.17 / 0.18 | 0.25 | ✓ | ✓ |
-| eRob90 + EYOU PH17 | 10–15k | 0.17 / 0.18–0.33 | 0.24–0.37 | ✓ if EYOU's loop is on the output | ✓ only in that case |
+| eRob90 + EYOU PHU17-101 B (2026-12-20) | 9.3–12.3k | 0.17 / 0.18–0.29 | 0.24–0.31 | ✓ in both loop cases | ✓ if EYOU's loop is on the output |
 | eRob90 + R68 Lite | 8.5–14k | 0.17 / 0.23–0.29 | 0.29–0.33 | ✓ | on the line |
-| EYOU + EYOU | 6–10k | 0.18–0.33 each | 0.25–0.46 | ✓ if the loop is on the output | ✓ only in that case |
+| EYOU PHU20 + PHU17-101 B (2026-12-20) | 4.6k | 0.18–0.34 / 0.18–0.29 | 0.25–0.40 | ✓ if the loop is on the output; yaw's 13 mm bore misses F5 | ✓ only in that case |
 | China-made build ×2 (#15) | 12–30k | 0.18 each | 0.25 | ✓ | ✓, after two axes of design |
 | R68 Lite + R68 Lite | 3–8k | 0.23–0.29 each | 0.33–0.40 | ✓ on accuracy; yaw cannot turn past one turn | ✗ |
 | MyActuator RH-20 ×2 | 8–14k | 0.33–0.37 each | 0.46–0.53 | ✗ | ✗ |
