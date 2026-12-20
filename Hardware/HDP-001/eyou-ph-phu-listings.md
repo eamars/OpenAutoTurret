@@ -85,6 +85,19 @@ table but not for sale** on the combined listing.
 The site calls the rated torque "2000rpm额定扭矩" (at 2000 rpm motor speed). F versions exist for
 PHU14, 17, 20 and 25.
 
+**The F (force-control) version is a different construction** (FAQ "PHU-F/RHU力控传感器端子",
+2026-11-02):
+- a force (torque) sensor sits between the reducer and the output, with its own connector in front
+  of the output; one sensor per joint, wired to the joint's rear control board;
+- two dowel pins locate the reducer and the sensor. The maker says they "will be removed in future,
+  because they may cause abnormal noise", and that a block drawn beside the drawing will go too.
+  The design is still changing.
+- A torque sensor is a flexure in the load path *(inferred from how such sensors work; EYOU gives no
+  stiffness)*. That lowers the joint's torsional stiffness.
+- On Taobao the F versions are the listings titled "PHU…H 带力控", about ¥500 above the plain
+  joint. The plain "PHU17" / "PHU20" listings are the site's PHU17H-80 / PHU20H-90 without F: the
+  PHU20 listing's photo is labelled "ProServo-HU20H".
+
 **Where Taobao and the site disagree:**
 - PHU17-101: Taobao's table gives avg max 134 and momentary 66; the site gives 49 and 134 (PH17's
   figures). Taobao's row is swapped.

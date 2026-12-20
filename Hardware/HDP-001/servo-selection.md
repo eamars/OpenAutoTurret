@@ -22,7 +22,7 @@
 | 2026-11-10 | Screen cycloidal reducers and servo combos too, Chinese and China-made first | HDP-001 §8.9; candidates in §7 |
 | 2026-11-10 | **Price.** The eRob90 is about 8,000 CNY, a bit out of range. The owner accepts lower accuracy, up to about 0.3 MOA on both axes. Wants a side-by-side comparison of every option, with none eliminated yet | §9 |
 | 2026-11-10 | **Yaw turns continuously** (through the slip ring): the yaw joint must command and report position across more than one turn, or across ±180° without a fault | new gate in §2 |
-| 2026-12-20 | **The yaw bore carries loose PTFE wires, not a harness or jacketed cables**, so 13 mm clears it easily | HDP-001 §1.4 F5: must ≥ 10 mm, rec ≥ 13 mm (was ≥ 15 / ≥ 18). Bore no longer decides yaw among size 17+ joints; stiffness (B1) does. EYOU's PHU25H-110 becomes the yaw candidate (HDP-001 §8.10) |
+| 2026-12-20 | **The yaw bore carries loose PTFE wires, not a harness or jacketed cables**, so 13 mm clears it easily | HDP-001 §1.4 F5: must ≥ 10 mm, rec ≥ 13 mm (was ≥ 15 / ≥ 18). Bore no longer decides yaw among size 17+ joints; stiffness (B1) does. EYOU's PHU20 and PHU25 pass on yaw; the pick is PHU20 or the eRob90, by G2 (HDP-001 §8.10) |
 
 **The floor (owner, 2026-11-10): 0.3 MOA = 18″ on each axis, not in total.**
 - Each axis's joint may contribute up to about 15″, after its share of the 14″ allowance for
@@ -163,8 +163,8 @@ smaller, joint precision matters more, and this section should be redone with th
 | Leaderdrive 绿的谐波 KAH / KAT | either | to ask: is the encoder on the output? | HDP-001 §8.5 |
 | Leadshine 雷赛 RJ1 / RJH | either | to ask: encoder bits | HDP-001 §8.5 |
 | **EYOU 意优 PHU17-101 B**, 2026-12-20 | pitch | **lead for pitch on price**: ¥2,275 with brake, 19 bit, 16 / 8 kHz loops, 10.8 mm bore (HDP-001 §8.10) | the owner asks EYOU §8.10's questions (G2, the bus position unit, classic CAN, brake torque), or buys one unit for the bench test there |
-| **EYOU 意优 PHU25H-110**, 2026-12-20 | yaw | **lead for yaw on price** after the F5 ruling: 13 mm bore, size 25 (3.1×10⁴ *class*), Ø110 × 94 mm, 2.35 kg, 19 bit; ¥2,975 for the force-control version on Taobao (HDP-001 §8.10) | the plain version's price, with §8.10's questions; position past ±180° is the FAQ's ±2³¹, unit to confirm |
-| EYOU 意优 PHU20, RHU25L-80, 2026-12-20 | yaw | alternatives to PHU25: PHU20 lighter (1.58 kg) at half the stiffness; RHU25L-80 lightest (1.27 kg, 18 mm), unpriced, site only | only if PHU25's mass or size matters |
+| **EYOU 意优 PHU20-101** (plain, not -F), 2026-12-20 | yaw | **lead for yaw if PHU's loop closes on the output encoder** (HDP-001 §8.10): 13 mm bore (passes F5 since the ruling), size 20 (1.6×10⁴ *class*), Ø90, 1.58 kg, 19 bit, ¥2,275. If the loop closes on the motor encoder, yaw goes to the eRob90 | the bench test of the PHU17 bought for pitch decides; position past ±180° is the FAQ's ±2³¹, unit to confirm |
+| EYOU 意优 PHU25H-110, RHU25L-80, 2026-12-20 | yaw | not chosen: PHU25's size 25 stiffness pays only in case B, where yaw goes to the eRob90 anyway, and costs 0.8 kg and 20 mm over PHU20. RHU25L-80 (1.27 kg, 18 mm) is unpriced, site only | RHU25L-80 only if PHU20's mass or bore becomes a problem |
 | EYOU 意优 PH17 / PH20 / PH25 | — | out (2026-12-20): PH is 18 bit (A4) and costs ¥1,500 more than its PHU successor | — |
 | HD SHA-20 integrated, Honpine HPJM-RE, Infranor RJM, Synapticon, Rozum and others | — | out (HDP-001 §8.5) | — |
 
@@ -233,7 +233,7 @@ about 0.3 MOA on both axes. Gates that a candidate fails are shown as conditions
 | eRob90 + eRob80 | 12–18k | 0.17 / 0.18 | 0.25 | ✓ | ✓ |
 | eRob90 + EYOU PHU17-101 B (2026-12-20) | 9.3–12.3k | 0.17 / 0.18–0.29 | 0.24–0.31 | ✓ in both loop cases | ✓ if EYOU's loop is on the output |
 | eRob90 + R68 Lite | 8.5–14k | 0.17 / 0.23–0.29 | 0.29–0.33 | ✓ | on the line |
-| EYOU PHU25H-110 + PHU17-101 B (2026-12-20) | ≈ 5.3k | 0.18–0.31 / 0.18–0.29 | 0.25–0.39 | ✓ if the loop is on the output; on the line if not | ✓ only in that case |
+| EYOU PHU20-101 + PHU17-101 B (2026-12-20) | ≈ 4.6k | 0.18–0.34 / 0.18–0.29 | 0.25–0.40 | ✓ if the loop is on the output; if not, yaw goes to the eRob90 (the row above) | ✓ only in that case |
 | China-made build ×2 (#15) | 12–30k | 0.18 each | 0.25 | ✓ | ✓, after two axes of design |
 | R68 Lite + R68 Lite | 3–8k | 0.23–0.29 each | 0.33–0.40 | ✓ on accuracy; yaw cannot turn past one turn | ✗ |
 | MyActuator RH-20 ×2 | 8–14k | 0.33–0.37 each | 0.46–0.53 | ✗ | ✗ |
