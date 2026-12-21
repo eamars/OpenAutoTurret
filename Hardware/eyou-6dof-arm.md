@@ -15,7 +15,9 @@
 
 ## 1. Recommendation
 
-A UR3-class arm: **2 kg at about 680 mm reach**, about 7.7 kg of arm.
+A UR3-class arm: **2 kg at about 680 mm reach**, about 7.7 kg of arm. The owner's tools come to
+0.4–1.4 kg (§3.1), and each joint's own output bearing carries its link with at least 5× margin, so
+no extra bearings are needed (§3.2).
 
 | Joint | Pick | Why | Price |
 |---|---|---|---|
@@ -212,8 +214,8 @@ clamped onto a tube are cheaper and stiffer than links milled from solid.
 - shoulder about 150 mm above the base, upper arm 300 mm, forearm 250 mm, wrist and tool 130 mm;
 - that reaches about 680 mm from the shoulder;
 - a 250 × 250 mm print area, a trickler and a pick-and-place tray fit in front of the base;
-- that is the arm §3 sized. Longer links raise J2's load with the square of the extra length:
-  redo §3 before changing them.
+- that is the arm §3 sized. Longer links raise every joint's load faster than the length grows
+  (both the lever and the tube's mass grow): redo §3 before changing them.
 
 ## 4. Research features worth using
 
