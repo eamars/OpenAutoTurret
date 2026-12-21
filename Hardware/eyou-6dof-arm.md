@@ -69,8 +69,9 @@ things make it reachable:
   sensitive to changes in flow rate.
 
 A Klipper CAN toolhead board (as on the Voron builds) needs only four wires through the wrist (24 V,
-GND, CAN H/L), which fit RHU14L's 8 mm bore. But Klipper has no 6-axis kinematics, so the arm's
-planner must drive the extruder itself, for example as a seventh CSP axis.
+GND, CAN H/L), which fit RHU14L's 8 mm bore; §3.1 uses it for every tool. But Klipper has no 6-axis
+kinematics. So for printing, the arm's planner must drive the extruder itself, for example as a
+seventh CSP axis on a CANopen stepper drive.
 
 ## 3. Sizing (stretched-arm model)
 
@@ -111,6 +112,108 @@ The first row is the recommendation. PHU08L at J6 instead of RHU14L saves about 
   - J1 carries about 29 N·m of overturning moment with the arm stretched: PHU20 allows 141, PHU17
     78.
   - J4 carries about 7.5 N·m: RHU14L allows 35.
+
+### 3.1 The payload, from the owner's tool list (2026-12-21)
+
+The tools: a suction cup, a small servo-driven gripper, a 3D-printer hotend with its fan, and a
+small camera with its controller.
+
+The masses are typical ranges for such parts, not weighed. Weigh the real ones and redo this table.
+
+| Item | Typical mass | Note |
+|---|---|---|
+| Suction cup, fitting, small valve | 30–80 g | the vacuum pump stays off the arm, with a tube |
+| Small servo gripper (micro or mini servo, printed or aluminium jaws) | 50–250 g | |
+| Hotend, heater block, heatsink, fans, shroud | 150–250 g | with the extruder: see below |
+| Direct-drive extruder with its motor | +150–250 g | only if the filament is pushed at the tool; a Bowden tube keeps it off the arm but suits non-planar paths badly (the tube's drag and lag) |
+| Camera module and a small controller, in a housing | 50–120 g | |
+| CAN toolhead board | 20–40 g | see below |
+| Tool plate or quick-change coupling | 100–250 g | |
+| Tool cables hanging off the flange | 50–150 g | |
+| **One tool at a time, with the camera** | **≈ 0.4–0.9 kg** | centre of mass about 150 mm past J5 |
+| **Every tool on one head** | **≈ 0.8–1.4 kg** | centre about 200 mm past J5 |
+
+**The 2 kg arm of §1 is the right size.**
+- Even the full multi-tool head leaves J2 and J5 near half their rating.
+- J5 carries 3.0 N·m of its 5.4 with 1.4 kg at 200 mm, and 1.6 N·m with one tool.
+- The 1 kg arm would be at its limit on the first day, with nothing left for a heavier extruder or
+  a longer tool.
+
+**One controller for every tool.** A Klipper CAN toolhead board (EBB- or SB-class, as on the Voron
+builds) has outputs for:
+- the heater, thermistor, fans and an extruder stepper;
+- spare PWM pins for the gripper's servo and the suction valve.
+
+So the wrist needs only four wires for every tool: 24 V, GND, CAN H, CAN L. Put that board on **its
+own CAN bus**, apart from the joints' CANopen buses. Klipper's protocol and CANopen do not share a
+bus.
+
+**The camera cannot go over CAN.** CAN carries 1 Mbit/s. Even a small compressed video stream needs
+several Mbit/s. A MIPI camera link (the Pi's CSI connector; DSI is the display side) reaches only a
+few tens of cm on its ribbon. Two ways that work, simplest first:
+1. **A USB (UVC) camera** at the tool, with its USB cable run to the computer: one more thin cable.
+2. **A tiny computer at the wrist** (a Pi Zero 2 W class board with a CSI camera) streaming over
+   Wi-Fi or Ethernet. It adds 20–30 g and its own 5 V.
+
+### 3.2 Links and bearings: no extra bearing needed
+
+**An integrated joint carries the link on its own bearing.** Each EYOU joint has a crossed-roller
+bearing at its output flange. The maker designs the flange to be bolted straight to the next link,
+through its centring register, and gives the allowed loads (eyou-phu-datasheets §6). A link sees
+three kinds of load, and two parts take them:
+
+| Load | Taken by | Rating in the datasheet |
+|---|---|---|
+| Torque **about** the joint's axis (gravity on a pitch joint, accelerating the arm) | the motor and strain-wave gear | rated / peak torque (§3) |
+| Force across or along the axis (the weight of everything beyond) | the output bearing | radial and axial load |
+| Tilting moment: that force times its offset along the axis | the output bearing | allowable bending moment |
+
+For the recommended arm with 2 kg, stretched out, assuming the link's load line sits 60 mm from
+each bearing along its axis (40 mm at the wrist):
+
+| Joint | Force | Bearing allows | Tilting moment | Bearing allows |
+|---|---|---|---|---|
+| J1 (vertical: the whole arm on it) | 76 N axial | 2826 N (×37) | 29 N·m with the arm stretched | 141 N·m (**×5**) |
+| J2 | 58 N | 2826 N | 3.5 N·m | 141 (×41) |
+| J3 | 39 N | 1727 N | 2.3 N·m | 78 (×33) |
+| J4 (carries the wrist cantilevered) | 30 N | 1050 N | 7.5 N·m | 35 (**×5**) |
+| J5 | 25 N | 1050 N | 1.0 N·m | 35 (×35) |
+| J6 | 20 N | 1050 N | 0.8 N·m | 35 (×45) |
+
+The tightest are J1 and J4, at five times the load. That margin is for knocks and fast stops, which
+the drive's torque limit (0x6072) bounds. **Design each link single-sided** (cantilevered off one
+joint, as a UR arm is).
+
+A second, outboard bearing (a fork with a bearing on the far side) is the wrong fix here:
+- it carries nothing the joint cannot;
+- it fights the joint's own bearing unless both are aligned to a few µm (an over-constrained shaft);
+- it costs machining.
+
+Add one only if the joint fails a load check later, for example under a much longer arm.
+
+**Mounting** (user manual §3.3):
+- clean, burr-free faces;
+- the load's register machined to the depth in Table 3-3;
+- medium threadlocker, and the screws torqued in a cross pattern at 30 %, 60 % and 100 % of the
+  table value;
+- never lift a joint by its output flange, and never hammer a part on.
+
+**Link tubes.** Aluminium is stiff enough at this size; the joints, not the links, limit accuracy.
+A cantilevered 6061 tube under everything beyond it:
+- upper arm Ø60 × 3 mm, 300 mm: 23 µm of sag, 24″ of slope;
+- forearm Ø50 × 3 mm, 250 mm: 19 µm and 23″;
+- forearm Ø40 × 2 mm: 53 µm and 66″. Too soft for printing.
+
+Tubes close to the joints' own diameter (Ø70–80 mm on the upper arm, Ø60 on the forearm, 3 mm
+wall) halve those figures again and give room for flanges and cables. CNC'd end flanges bonded or
+clamped onto a tube are cheaper and stiffer than links milled from solid.
+
+**Starting lengths** (a proposal; the workspace drawing decides):
+- shoulder about 150 mm above the base, upper arm 300 mm, forearm 250 mm, wrist and tool 130 mm;
+- that reaches about 680 mm from the shoulder;
+- a 250 × 250 mm print area, a trickler and a pick-and-place tray fit in front of the base;
+- that is the arm §3 sized. Longer links raise J2's load with the square of the extra length:
+  redo §3 before changing them.
 
 ## 4. Research features worth using
 
