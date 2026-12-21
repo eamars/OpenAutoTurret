@@ -162,9 +162,9 @@ smaller, joint precision matters more, and this section should be redone with th
 | MyActuator RH | — | rejected: 17-bit output encoder, 36″ CAN position step | — |
 | Leaderdrive 绿的谐波 KAH / KAT | either | to ask: is the encoder on the output? | HDP-001 §8.5 |
 | Leadshine 雷赛 RJ1 / RJH | either | to ask: encoder bits | HDP-001 §8.5 |
-| **EYOU 意优 PHU17-101 B**, 2026-12-20 | pitch | **lead for pitch on price**: ¥2,275 with brake, 19 bit, 16 / 8 kHz loops, 10.8 mm bore (HDP-001 §8.10) | the owner asks EYOU §8.10's questions (G2, the bus position unit, classic CAN, brake torque), or buys one unit for the bench test there |
-| **EYOU 意优 PHU20-101** (plain, not -F), 2026-12-20 | yaw | **lead for yaw if PHU's loop closes on the output encoder** (HDP-001 §8.10): 13 mm bore (passes F5 since the ruling), size 20 (1.6×10⁴ *class*), Ø90, 1.58 kg, 19 bit, ¥2,275. If the loop closes on the motor encoder, yaw goes to the eRob90 | the bench test of the PHU17 bought for pitch decides; position past ±180° is the FAQ's ±2³¹, unit to confirm |
-| EYOU 意优 PHU25H-110, RHU25L-80, 2026-12-20 | yaw | not chosen: PHU25's size 25 stiffness pays only in case B, where yaw goes to the eRob90 anyway, and costs 0.8 kg and 20 mm over PHU20. RHU25L-80 (1.27 kg, 18 mm) is unpriced, site only | RHU25L-80 only if PHU20's mass or bore becomes a problem |
+| **EYOU 意优 PHU17-101 B**, 2026-12-20; datasheets 2026-12-21 | pitch | **lead for pitch**: ¥2,275 with brake; the datasheets give 1.3×10⁴ N·m/rad, 19-bit output encoder at 2.47″ per bus count, and **full closed loop on the output encoder once 0x221A = 2** (default: motor encoder) (HDP-001 §8.11) | order with the yaw joint; ask EYOU for the brake's holding torque (D5); the bench test checks full closed loop, CSP at 5 ms and classic CAN |
+| **EYOU 意优 PHU20-101** (plain, not -F), 2026-12-20; datasheets 2026-12-21 | yaw | **lead for yaw** (HDP-001 §8.11): G2 is answered (0x221A = 2), 2.3×10⁴ N·m/rad printed, 13 mm bore, Ø90 × 85.8 mm, 1.58 kg, ±4096 output turns before the position wraps, ¥2,275 (¥2,475 with brake). The eRob90 branch is closed | order with PHU17-101 B; the controld backend re-zeros before the wrap and checks 0x221A at bring-up |
+| EYOU 意优 PHU25H-110, RHU25L-80, 2026-12-20 | yaw | not chosen. PHU25: stiffness beyond PHU20's buys nothing once the loop is on the output, at 0.8 kg more. **RHU25L-80: out (datasheet 2026-12-21)**: 1.27×10⁴ N·m/rad, a size 17 class figure below yaw's rec, and a 17-bit motor encoder | — |
 | EYOU 意优 PH17 / PH20 / PH25 | — | out (2026-12-20): PH is 18 bit (A4) and costs ¥1,500 more than its PHU successor | — |
 | HD SHA-20 integrated, Honpine HPJM-RE, Infranor RJM, Synapticon, Rozum and others | — | out (HDP-001 §8.5) | — |
 
@@ -211,8 +211,8 @@ about 0.3 MOA on both axes. Gates that a candidate fails are shown as conditions
 | 4 | Juxie R68 Lite (MZ17-mini) | strain-wave 17 | 1.5–4k | owner: eRob ≈ 2× MZ17; Juxie's Lite line starts at 699 CNY (R48-Lite) | both | 10–14″ (19.8″ bus step) | 0.23–0.29 | position covers one turn (yaw); no brake (D5) |
 | 5 | Juxie R68 DNN (MZ17) | strain-wave 17 | 1.5–4k | as #4 | pitch (Ø12 bore) | 10–14″ | 0.23–0.29 | as #4; 19-bit encoder |
 | 6 | Juxie R83 (MZ20) | strain-wave 20 | 3–6k | class, from #4 | yaw | 10–14″ (if it has the R68's protocol) | 0.23–0.29 | as #4 |
-| 7 | EYOU 意优 PHU17-101 / PHU20 / PHU25, CANopen (2026-12-20; PH17 / PH20 before) | strain-wave 17 / 20 / 25 | **2.1–3.0k** | official Taobao shop, 2026-12-20 (PH: 3.6–4.5k) | pitch (PHU17); yaw (PHU25, or PHU20), 13 mm bore since the F5 ruling | 3–4″ if the loop is on the output encoder, 10–16″ if not | 0.18–0.31 | which encoder closes the loop (G2); the bus position unit (HDP-001 §8.10) |
-| 7a | EYOU 意优 RHU25L-80 | strain-wave, size 20 class | ? | not published | yaw (18 mm) | as #7 | 0.18–0.34 | as #7, and the price |
+| 7 | EYOU 意优 PHU17-101 / PHU20 / PHU25, CANopen (2026-12-20; datasheets 2026-12-21) | strain-wave 17 / 20 / 25 | **2.1–3.0k** | official Taobao shop, 2026-12-20 (PH: 3.6–4.5k) | pitch (PHU17); yaw (PHU20), 13 mm bore | 3–4″ in full closed loop (0x221A = 2, a setting); 10–16″ in the factory default | 0.18 | set and check 0x221A; brake torque, classic CAN, 5 ms CSP (HDP-001 §8.11) |
+| 7a | EYOU 意优 RHU25L-80 | strain-wave, 1.27×10⁴ N·m/rad (size 17 class) | ? | not published | yaw (18 mm) | as #7, with yaw gusts ≈ 7″ | 0.18–0.19 | out on B1's rec and a 17-bit motor encoder (HDP-001 §8.11) |
 | 8 | MyActuator RH-20 | strain-wave 20 | 4–7k | overseas USD 930–1,700 | both | 17–20″ (36″ bus step, 17-bit) | 0.33–0.37 | the bus step (G1) |
 | 9 | Leaderdrive 绿的 KAH + KDE drive | strain-wave | 5–10k | class; the gear alone lists at 1.1–3.4k | both | 2–4″ (output loop) or 10–17″ | 0.17–0.33 | is the encoder on the output? |
 | 10 | Leadshine 雷赛 RJ1 / RJH | strain-wave | 3–6k | class; "economy" line, 35% below imports (the maker) | both | 10–20″ (±36″ repeatability) | 0.23–0.37 | encoder bits |
@@ -233,7 +233,7 @@ about 0.3 MOA on both axes. Gates that a candidate fails are shown as conditions
 | eRob90 + eRob80 | 12–18k | 0.17 / 0.18 | 0.25 | ✓ | ✓ |
 | eRob90 + EYOU PHU17-101 B (2026-12-20) | 9.3–12.3k | 0.17 / 0.18–0.29 | 0.24–0.31 | ✓ in both loop cases | ✓ if EYOU's loop is on the output |
 | eRob90 + R68 Lite | 8.5–14k | 0.17 / 0.23–0.29 | 0.29–0.33 | ✓ | on the line |
-| EYOU PHU20-101 + PHU17-101 B (2026-12-20) | ≈ 4.6k | 0.18–0.34 / 0.18–0.29 | 0.25–0.40 | ✓ if the loop is on the output; if not, yaw goes to the eRob90 (the row above) | ✓ only in that case |
+| **EYOU PHU20-101 + PHU17-101 B** (datasheets 2026-12-21) | ≈ 4.6k | 0.18 / 0.18 | 0.25 | ✓, with full closed loop set (0x221A = 2) | ✓ |
 | China-made build ×2 (#15) | 12–30k | 0.18 each | 0.25 | ✓ | ✓, after two axes of design |
 | R68 Lite + R68 Lite | 3–8k | 0.23–0.29 each | 0.33–0.40 | ✓ on accuracy; yaw cannot turn past one turn | ✗ |
 | MyActuator RH-20 ×2 | 8–14k | 0.33–0.37 each | 0.46–0.53 | ✗ | ✗ |

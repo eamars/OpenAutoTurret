@@ -3,8 +3,10 @@
 Transcribed 2026-12-20 from the maker's official Taobao shop (意优科技, Jiangsu EYOU Robot Technology,
 江苏意优机器人科技有限公司, Wuxi) and from the maker's site eyoubot.com, so nobody has to extract
 them again. Most of the Taobao data is in images. The evaluation against HDP-001 is in
-[HDP-001 §8.10](HDP-001.md). **No datasheet yet:** the owner has asked EYOU for one. When it
-arrives, check every row here against it and replace what differs. Chinese labels are translated;
+[HDP-001 §8.10](HDP-001.md). **The maker's datasheets arrived on 2026-12-21:** they are transcribed
+in [`eyou-phu-datasheets.md`](eyou-phu-datasheets.md), whose §8 lists every row here that they
+correct, and they win wherever the two differ. This file stays as the record of the listings, and
+for the PH series, which the package does not cover. Chinese labels are translated;
 the original term is kept where it matters. Anything inferred rather than read is marked
 *(inferred)*.
 
