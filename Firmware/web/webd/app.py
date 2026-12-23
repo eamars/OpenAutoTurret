@@ -31,16 +31,19 @@ from contextlib import asynccontextmanager
 
 from common.control_trace import TraceUnavailable, request_trace
 from dataclasses import dataclass, field
-from typing import Optional
+import uuid
+from typing import Literal, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
+from . import agent_api
+from .agent_api import error, schema_link
 from .config import WebConfig, load_web_config
 from .imu_state import ImuTraceReader
 from .blackbox import BlackBoxWriter
-from .controld_client import ControldClient
+from .controld_client import NO_ANSWER, NOT_CONNECTED, ControldClient
 from .protocol import TELEMETRY_STALE_AFTER_S
 from web.webd.hud import HUD_HTML
 from .protocol import ResponseMessage, Telemetry, telemetry_to_json
@@ -130,16 +133,50 @@ class TelemetryHub:
 
 
 class CommandRequest(BaseModel):
-    command: str
-    arg: str = ""
+    # Every body is an action: a field it does not take is refused, never dropped (ADR-009 D4).
+    model_config = ConfigDict(extra="forbid")
+    command: str = Field(description="a command's name; the list is under commands")
+    arg: str = Field("", description="its one argument, as text; see the command's arg")
 
 
 class VideoStartRequest(BaseModel):
     """Optional start parameters; defaults come from the WebConfig (§53)."""
 
-    width: Optional[int] = None
-    height: Optional[int] = None
-    fps: Optional[float] = None
+    model_config = ConfigDict(extra="forbid")
+    width: Optional[int] = Field(None, description="preview width, pixels")
+    height: Optional[int] = Field(None, description="preview height, pixels")
+    fps: Optional[float] = Field(None, description="preview rate")
+
+
+class SelectionRequest(BaseModel):
+    """The page's selection by identity, relayed to perception."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["select_target", "clear_target"]
+    session_uuid: str = Field(description="perception_session_uuid from the state")
+    track_uuid: Optional[str] = Field(None, description="tracks[].uuid; for select_target")
+    request_id: Optional[str] = Field(None, description="any unique text, echoed in the reply")
+    track_set_sequence_seen_by_ui: Optional[int] = Field(
+        None, description="perception_track_set_sequence when the choice was made")
+
+
+class CameraMainRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["wide", "detail"] = Field(description="the camera to put on the main display")
+
+
+#: visiond's refusal reasons that are not "the station said no".
+_RELAY_STATUS = {"SELECTION_UNAVAILABLE": 503, "INVALID_REQUEST": 400}
+
+
+def _relay(reply: dict, field: Optional[str] = None) -> JSONResponse:
+    """visiond's reply as it is when accepted; a refusal also carries the one error body, with
+    visiond's own keys kept beside it for the page."""
+    if reply.get("accepted"):
+        return JSONResponse(reply)
+    reason = str(reply.get("reason") or "REFUSED")
+    return error(_RELAY_STATUS.get(reason, 409), reason.lower(),
+                 str(reply.get("detail") or reason), field=field, beside=reply)
 
 
 #: Roles the /api/video family accepts. Kept here, not imported from perception: webd also runs
@@ -259,16 +296,48 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
         hub.stopping.set()
         await asyncio.gather(asyncio.to_thread(video.stop), asyncio.to_thread(client.stop))
 
-    app = FastAPI(title=f"{config.title} webd", lifespan=lifespan)
+    # One description of the API: the index and schema below (ADR-009). FastAPI's generated
+    # OpenAPI pages would be a second one that knows neither the commands nor the state.
+    app = FastAPI(title=f"{config.title} webd", lifespan=lifespan,
+                  openapi_url=None, docs_url=None, redoc_url=None)
     # Set BEFORE Uvicorn drains connections, not in the post-drain lifespan.
     app.state.begin_shutdown = hub.stopping.set
+    agent_api.install(app)
+    guide = agent_api.load_guide()   # read at start: a webd without its guide fails here, not later
 
-    @app.get("/", response_class=HTMLResponse)
-    async def index() -> str:
+    @app.get("/", response_class=HTMLResponse,
+             summary="the operator's HUD for a browser; any other client gets five lines naming the "
+                     "guide, the index and the schema")
+    async def index(request: Request):
         # v3.2 s3: the operator view is the camera-dominant HUD. The old card page at
         # /dashboard was removed on 2026-10-03 (owner): its audited numbers are the HUD's stats
         # overlay (MENU > SETTINGS), and its developer commands remain on /api/command.
-        return HUD_HTML
+        if "text/html" not in request.headers.get("accept", ""):
+            return PlainTextResponse(agent_api.ROOT_TEXT)
+        return HTMLResponse(HUD_HTML)
+
+    @app.get("/api/agent", summary="the guide for an AI agent: read it first (Markdown)")
+    async def agent_guide():
+        return PlainTextResponse(guide, media_type="text/markdown; charset=utf-8")
+
+    @app.get("/llms.txt", summary="the same guide, where some agents look first")
+    async def llms_txt():
+        return PlainTextResponse(guide, media_type="text/markdown; charset=utf-8")
+
+    @app.get("/api", summary="this index: every path, its methods, one line")
+    async def api_index() -> dict:
+        return agent_api.index(app)
+
+    @app.get("/api/schema", summary="every path's query and body, every command, every state field")
+    async def api_schema(path: Optional[str] = Query(
+            None, description="a path from the index: returns only its part")):
+        whole = agent_api.schema(app)
+        if path is None:
+            return whole
+        if path not in whole["paths"]:
+            return error(400, "unknown_path", f"no path {path!r} in the index", field="path",
+                         choices=list(whole["paths"]), see="/api")
+        return {"path": path, **whole["paths"][path]}
 
     def _stamped(t):
         """Attach webd's own view of how old this snapshot is, on a copy.
@@ -353,19 +422,29 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
 
     hub.decorate = decorate          # the /ws fan-out asks the same function
 
-    @app.get("/api/state")
-    async def state() -> JSONResponse:
+    @app.get("/api/state", summary="the station's state now: mode, pose, targets, faults, last "
+                                   "command's verdict (about 16 KB; ?fields= reads a part)")
+    async def state(fields: Optional[str] = Query(
+            None, description="comma-separated field names: only those, plus telemetry_age_ms, "
+                              "telemetry_stale and controld_connected")) -> JSONResponse:
         t = client.latest_telemetry()
         if t is None:
-            return JSONResponse(
-                status_code=503, content={"error": "no telemetry yet"}
-            )
+            return error(503, "no_telemetry", "no state from the controller yet", see="/api/health")
         payload = {"type": "telemetry", "controld_connected": client.connected(),
                    **json.loads(telemetry_to_json(_stamped(t)))}
         decorate(payload)
+        if fields is not None:
+            names = [n.strip() for n in fields.split(",") if n.strip()]
+            unknown = [n for n in names if n not in payload]
+            if unknown:
+                return error(400, "unknown_field", f"the state has no field {unknown[0]!r}",
+                             field=unknown[0], see=schema_link("/api/state"))
+            keep = list(agent_api.STATE_ALWAYS) + [n for n in names if n not in agent_api.STATE_ALWAYS]
+            payload = {n: payload[n] for n in keep if n in payload}
         return JSONResponse(payload)
 
-    @app.get("/api/health")
+    @app.get("/api/health", summary="whether webd hears the controller, and how old its newest "
+                                    "state is")
     async def health() -> dict:
         return {
             "ok": True,
@@ -380,28 +459,124 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
             "browser_clients": hub.client_count,
         }
 
-    @app.post("/api/command")
-    async def command(req: CommandRequest) -> ResponseMessage:
-        return client.send_command(req.command, req.arg)
+    def selection_socket() -> str:
+        return os.environ.get('OTA_SELECTION_SOCKET', '/tmp/ota-selection.sock')
 
-    @app.post("/api/selection")
-    async def selection(request: dict) -> dict:
-        return await asyncio.to_thread(request_selection,
-            os.environ.get('OTA_SELECTION_SOCKET', '/tmp/ota-selection.sock'), request)
+    async def wait_for_ack(name: str, seq_before: Optional[int], wait_s: float) -> Optional[dict]:
+        """controld's verdict for `name`, from the telemetry (cmd_ack_*), once its sequence moves
+        past `seq_before`; None if none comes in `wait_s`."""
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            t = client.latest_telemetry()
+            if (t is not None and t.cmd_ack_command == name and t.cmd_ack_seq
+                    and t.cmd_ack_seq != seq_before):
+                return {"accepted": t.cmd_ack_accepted == 1, "reason": t.cmd_ack_reason,
+                        "controller_state": t.cmd_ack_controller_state,
+                        "safety_state": t.cmd_ack_safety_state, "seq": t.cmd_ack_seq}
+            await asyncio.sleep(0.02)
+        return None
 
-    @app.post("/api/camera/main")
-    async def camera_main(request: dict) -> dict:
+    async def select_by_label(name: str, arg: str, t: Telemetry) -> JSONResponse:
+        """select_target / clear_target where perception owns the selection: find the label in the
+        newest track list and relay the identity selection, as the page does (ADR-009 D6)."""
+        body = {"type": name, "session_uuid": t.perception_session_uuid,
+                "request_id": str(uuid.uuid4())}
+        if name == "clear_target":
+            if arg:
+                return error(400, "invalid", "clear_target takes no argument", field="arg",
+                             see=schema_link("/api/command"))
+        else:
+            if not arg.isdigit():
+                return error(400, "invalid", "select_target needs the label number (tracks[]."
+                             "display_index)", field="arg", see=schema_link("/api/command"))
+            track = next((tr for tr in t.tracks if str(tr.get("display_index")) == arg.lstrip("0")),
+                         None)
+            if track is None:
+                return error(409, "refused", f"no track labelled {arg} in the newest track list",
+                             field="arg", see=schema_link("/api/state"),
+                             beside={"command": name, "ok": False, "verdict": "rejected"})
+            body["track_uuid"] = track.get("uuid")
+            body["track_set_sequence_seen_by_ui"] = t.perception_track_set_sequence
+        reply = await asyncio.to_thread(request_selection, selection_socket(), body)
+        result = {"command": name, "ok": bool(reply.get("accepted")),
+                  "verdict": "submitted" if reply.get("accepted") else "rejected",
+                  "via": "/api/selection", "selection": reply}
+        if reply.get("accepted"):
+            return JSONResponse(result)
+        reason = str(reply.get("reason") or "REFUSED")
+        return error(_RELAY_STATUS.get(reason, 409), "refused" if reason not in _RELAY_STATUS
+                     else reason.lower(), str(reply.get("detail") or reason),
+                     see=schema_link("/api/command"), beside=result)
+
+    @app.post("/api/command", summary="send the station a command; the list is in the schema",
+              description=agent_api.COMMAND_REPLY,
+              openapi_extra={"example": {"command": "set_mode", "arg": "AUTO_ROAM"}})
+    async def command(req: CommandRequest, wait: float = Query(
+            0.0, ge=0.0, le=5.0, description="seconds, up to 5: hold the reply until controld's "
+                                             "verdict")) -> JSONResponse:
+        name = req.command
+        if name not in agent_api.COMMAND_NAMES:
+            return error(400, "unknown_command", f"no command {name!r}", field="command",
+                         see=schema_link("/api/command"))
+        t = client.latest_telemetry()
+        if name in ("select_target", "clear_target") and t is not None and t.perception_native:
+            return await select_by_label(name, req.arg, t)
+        seq_before = t.cmd_ack_seq if t is not None else None
+        resp = await asyncio.to_thread(client.send_command, name, req.arg)
+        body = {"command": resp.command, "ok": resp.ok, "verdict": resp.verdict}
+        see = schema_link("/api/command")
+        if not resp.ok:
+            if resp.error == NOT_CONNECTED:
+                return error(503, "unavailable", resp.error, see="/api/health", beside=body)
+            if resp.error == NO_ANSWER and resp.verdict is None:
+                return error(504, "no_answer", "controld did not answer within 2 s; the command may "
+                             "or may not have run: read the state", see="/api/state", beside=body)
+            return error(409, "refused", resp.error or "refused", see=see, beside=body)
+        if wait <= 0:
+            body["ack"] = None
+            body["ack_in"] = "cmd_ack_* in GET /api/state, or send with ?wait=2"
+            return JSONResponse(body)
+        ack = await wait_for_ack(name, seq_before, wait)
+        body["ack"] = ack
+        if ack is None:
+            body["ack_note"] = (f"no verdict from controld within {wait:g} s; some commands report "
+                                "none: read the state")
+            return JSONResponse(body)
+        if not ack["accepted"]:
+            body.update(ok=False, verdict="rejected")
+            return error(409, "refused", ack["reason"] or "refused", see=see, beside=body)
+        return JSONResponse(body)
+
+    @app.post("/api/selection", summary="choose or drop a target by identity (the page's way; "
+                                        "select_target on /api/command is simpler)",
+              description="visiond's reply: 200 {accepted:true, ...}; a refusal is 409 (400 for a "
+                          "bad request, 503 when perception is unreachable) with reason and detail",
+              openapi_extra={"example": {"type": "select_target", "session_uuid": "<from the state>",
+                                         "track_uuid": "<tracks[].uuid>"}})
+    async def selection(req: SelectionRequest) -> JSONResponse:
+        reply = await asyncio.to_thread(request_selection, selection_socket(),
+                                        req.model_dump(exclude_none=True))
+        return _relay(reply)
+
+    @app.post("/api/camera/main", summary="put the wide or the detail camera on the main display, "
+                                          "which is also the camera the detector sees through",
+              description="visiond's reply: 200 {accepted:true, main_camera:{role, ...}}; a "
+                          "refusal is 409 with reason and detail",
+              openapi_extra={"example": {"role": "detail"}})
+    async def camera_main(req: CameraMainRequest) -> JSONResponse:
         """Put a camera on the main display -- which is also the one camera the Hailo sees.
 
         A station state, not a page layout (owner, 2026-10-02: only the main display is inferred),
         so visiond holds it and every page draws its panes from the published answer rather than
         from what this request asked for.
         """
-        return await asyncio.to_thread(
-            request_main_camera, os.environ.get('OTA_SELECTION_SOCKET', '/tmp/ota-selection.sock'),
-            str((request or {}).get("role", "")))
+        reply = await asyncio.to_thread(request_main_camera, selection_socket(), req.role)
+        return _relay(reply, field="role")
 
-    @app.get("/api/payload_profiles")
+    @app.get("/api/payload_profiles", summary="the stored payload profiles' names, for "
+                                              "select_payload_profile",
+             description="{dir, profiles, error}: `error` is '' when the listing worked, else why "
+                         "it is empty")
     async def payload_profiles() -> dict:
         """The stored profile NAMES, for the dashboard's picker (§28.5).
 
@@ -425,7 +600,8 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
         return {"dir": os.path.abspath(directory), "profiles": names,
                 "error": error}
 
-    @app.get("/api/control_trace")
+    @app.get("/api/control_trace", summary="the controller's last ~20 s, cycle by cycle, for an "
+                                           "incident")
     async def control_trace() -> JSONResponse:
         """controld's per-cycle ring, handed to the browser as-is.
 
@@ -443,16 +619,22 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
         try:
             frame = await asyncio.to_thread(request_trace, config.socket_path)
         except TraceUnavailable as exc:
-            return JSONResponse(status_code=503, content={"error": str(exc)})
+            return error(503, "unavailable", str(exc), see="/api/health")
         return JSONResponse(frame)
 
     # -- video preview (separate low-priority path, §42.3) ------------------
 
-    @app.get("/api/video/state")
-    async def video_state(camera: Optional[str] = None) -> dict:
+    camera_query = Query(None, description="wide or detail; default wide")
+
+    def bad_camera(problem: str) -> JSONResponse:
+        return error(400, "invalid", problem, field="camera", choices=list(STREAM_ROLES))
+
+    @app.get("/api/video/state", summary="one camera's preview stream: running, its rates",
+             description="`error` in this reply is the preview's own last error, '' when none")
+    async def video_state(camera: Optional[str] = camera_query):
         role, problem = _role_or_error(camera)
         if problem:
-            return {"error": problem, "roles": list(STREAM_ROLES)}
+            return bad_camera(problem)
         streams, absent = _read_streams(config.stream_manifest)
         entry = streams.get(role) or {}
         return {**source_for(role).state().to_dict(), "role": role,
@@ -460,22 +642,24 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
                 "delivered_fps": entry.get("delivered_fps"),
                 "camera_id": entry.get("camera_id"), "epoch": epoch_of(role)}
 
-    @app.post("/api/video/start")
-    async def video_start(camera: Optional[str] = None,
+    @app.post("/api/video/start", summary="start one camera's preview stream (the body is "
+                                          "optional)",
+              openapi_extra={"example": {}})
+    async def video_start(camera: Optional[str] = camera_query,
                           req: Optional[VideoStartRequest] = None) -> JSONResponse:
         # Body is optional: a bare POST (no JSON body) starts with the defaults.
         req = req or VideoStartRequest()
         role, problem = _role_or_error(camera)
         if problem:
-            return JSONResponse({"ok": False, "error": problem, "roles": list(STREAM_ROLES)})
+            return bad_camera(problem)
         streams, absent = _read_streams(config.stream_manifest)
         entry = streams.get(role)
         if not entry and role != "wide":
             # "Not published" is not "start anyway": guessing a filename is how a UI ends up
             # showing one camera twice and calling it two streams.
-            return JSONResponse({"ok": False, "role": role,
-                                 "error": f"no {role} stream published ({absent or 'visiond '
-                                          'published no entry for it'})"})
+            why = absent or "visiond published no entry for it"
+            return error(409, "not_published", f"no {role} stream published ({why})",
+                         field="camera", beside={"ok": False, "role": role})
         # `wide` with no manifest keeps the pre-(b) behaviour (the OTA_VISION_FRAME_TAP file, or
         # webd's own camera): the old HUD and the old deployments must keep working, and the
         # response says which path it took rather than quietly looking like a named stream.
@@ -487,56 +671,63 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
         st = await asyncio.to_thread(
             source_for(role).start, width, height, fps, config.video_quality,
             str((entry or {}).get("path") or ""), role)
-        return JSONResponse({"ok": st.running, "role": role,
-                             "camera_id": (entry or {}).get("camera_id") or "",
-                             "manifest_fallback": legacy_fallback, "epoch": epoch_of(role),
-                             **st.to_dict()})
+        reply = {"ok": st.running, "role": role,
+                 "camera_id": (entry or {}).get("camera_id") or "",
+                 "manifest_fallback": legacy_fallback, "epoch": epoch_of(role), **st.to_dict()}
+        if not st.running:
+            return error(503, "not_running", st.error or f"the {role} preview did not start",
+                         see="/api/video/state", beside=reply)
+        return JSONResponse(reply)
 
-    @app.post("/api/video/stop")
-    async def video_stop(camera: Optional[str] = None) -> JSONResponse:
+    @app.post("/api/video/stop", summary="stop one camera's preview stream")
+    async def video_stop(camera: Optional[str] = camera_query) -> JSONResponse:
         role, problem = _role_or_error(camera)
         if problem:
-            return JSONResponse({"ok": False, "error": problem})
+            return bad_camera(problem)
         st = await asyncio.to_thread(source_for(role).stop)
         return JSONResponse({"ok": True, **st.to_dict()})
 
-    @app.get("/api/video/snapshot")
-    async def video_snapshot(camera: Optional[str] = None, timeout_s: float = 3.0):
+    @app.get("/api/video/snapshot", summary="one full-size JPEG from a camera (wide 1920x1080, "
+                                            "detail 1280x720)",
+             description="image/jpeg; the frame's identity is in the X-OTA-Snapshot header")
+    async def video_snapshot(camera: Optional[str] = camera_query, timeout_s: float = Query(
+            3.0, description="seconds to wait for the frame, 0.2-10")):
         """One full-resolution frame of a camera, for measurements (ADR-006): wide 1920x1080, detail
         1280x720, the same capture and field of view as the preview and the detector. The live preview
         stays the small leg; this asks visiond for the next full frame once (one copy, one encode off
         the camera thread). The frame's identity is in the X-OTA-Snapshot header."""
         role, problem = _role_or_error(camera)
         if problem:
-            return JSONResponse(status_code=400, content={"error": problem, "roles": list(STREAM_ROLES)})
-        reply = await asyncio.to_thread(
-            request_snapshot, os.environ.get('OTA_SELECTION_SOCKET', '/tmp/ota-selection.sock'), role)
+            return bad_camera(problem)
+        reply = await asyncio.to_thread(request_snapshot, selection_socket(), role)
         if not reply.get("accepted"):
-            return JSONResponse(status_code=409, content=reply)
+            return _relay(reply, field="camera")
         wait = min(max(float(timeout_s), 0.2), 10.0)
         jpeg, meta = await asyncio.to_thread(wait_for_snapshot, reply["path"], reply["request"], wait)
         if jpeg is None:
-            return JSONResponse(status_code=504, content={"error": f"no {role} snapshot within {wait:g} s", **reply})
+            return error(504, "timeout", f"no {role} snapshot within {wait:g} s", beside=reply)
         return Response(content=jpeg, media_type="image/jpeg",
                         headers={"X-OTA-Snapshot": json.dumps(meta, separators=(",", ":")),
                                  "Cache-Control": "no-store"})
 
-    @app.get("/api/video")
-    async def video_stream(limit: Optional[int] = None,
-                           camera: Optional[str] = None) -> StreamingResponse:
+    @app.get("/api/video", summary="one camera's preview as an MJPEG stream, while it runs "
+                                   "(POST /api/video/start)")
+    async def video_stream(limit: Optional[int] = Query(None, description="stop after this many "
+                                                                          "frames"),
+                           camera: Optional[str] = camera_query,
+                           t: Optional[str] = Query(None, description="ignored: lets a page "
+                                                                      "defeat its image cache")):
         """MJPEG stream (multipart/x-mixed-replace). Only while the video is on;
         every client re-sends a frame only when it changes, so N viewers share
         one capture. ``?limit=N`` caps the number of frames (production safety
         valve; also makes the stream bounded for tests)."""
         role, problem = _role_or_error(camera)
         if problem:
-            return JSONResponse(status_code=400,
-                                content={"error": problem, "roles": list(STREAM_ROLES)})
+            return bad_camera(problem)
         source = source_for(role)
         if not source.is_running():
-            return JSONResponse(
-                status_code=409, content={"error": f"{role} video not running"}
-            )
+            return error(409, "not_running", f"{role} video not running; POST "
+                         f"/api/video/start?camera={role} first", see="/api/video/state")
 
         async def gen():
             last_seq = -1
@@ -570,7 +761,7 @@ def create_app(client: ControldClient, config: WebConfig) -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.websocket("/ws")
+    @app.websocket("/ws", name="ws")
     async def ws_endpoint(ws: WebSocket) -> None:
         await ws.accept()
         session = hub.add(ws)

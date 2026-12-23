@@ -60,15 +60,16 @@ class NamedStreamApi(unittest.TestCase):
             client = self._client(_manifest(box))
             r = client.get("/api/video?camera=left")
             self.assertEqual(r.status_code, 400)
-            self.assertEqual(r.json()["roles"], ["wide", "detail"])
+            self.assertEqual(r.json()["error"]["choices"], ["wide", "detail"])
 
     def test_a_stream_nobody_published_is_not_started_anyway(self):
         with tempfile.TemporaryDirectory() as box:
             client = self._client(_manifest(box, roles=("wide",)))
             r = client.post("/api/video/start?camera=detail")
             body = r.json()
+            self.assertEqual(r.status_code, 409)
             self.assertFalse(body["ok"])
-            self.assertIn("no detail stream published", body["error"])
+            self.assertIn("no detail stream published", body["error"]["message"])
 
     def test_the_legacy_default_still_works_and_says_which_path_it_took(self):
         # No manifest at all: `wide` must still start on the pre-(b) path (the tapped JPEG file),

@@ -58,7 +58,7 @@ class HudServedTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_operator_view_is_the_hud_not_the_card_dashboard(self):
-        r = self.http.get("/")
+        r = self.http.get("/", headers={"Accept": "text/html"})
         self.assertEqual(r.status_code, 200)
         body = r.text
 

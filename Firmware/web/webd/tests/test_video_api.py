@@ -107,9 +107,10 @@ class VideoApiTest(unittest.TestCase):
         with TestClient(app2) as tc2:
             r = tc2.post("/api/video/start", json={})
             j = r.json()
+            self.assertEqual(r.status_code, 503)
             self.assertFalse(j["ok"])
             self.assertFalse(j["running"])
-            self.assertIn("disabled", j["error"])
+            self.assertIn("disabled", j["error"]["message"])
 
 
 if __name__ == "__main__":

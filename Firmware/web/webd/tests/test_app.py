@@ -88,16 +88,18 @@ class AppTest(unittest.TestCase):
         r = self.tc.post(
             "/api/command", json={"command": "start_tracking"}
         )
-        self.assertEqual(r.status_code, 200)
+        # A refusal is a 409 with the one error body (ADR-009), the gate's reason its message.
+        self.assertEqual(r.status_code, 409)
         self.assertFalse(r.json()["ok"])
-        self.assertEqual(r.json()["error"], "not homed")
+        self.assertEqual(r.json()["error"]["code"], "refused")
+        self.assertEqual(r.json()["error"]["message"], "not homed")
 
     def test_dashboard_html(self) -> None:
         """v3.2 s3 moved the operator view: `/` is the camera-dominant HUD, and the card page
         with the developer controls is a tool at `/dashboard` until the DIAG drawer replaces it.
         The old assertion was not wrong, it described the contract that the revision replaced -
         so it is rewritten against the new one, keeping the part that still has to hold."""
-        r = self.tc.get("/")
+        r = self.tc.get("/", headers={"Accept": "text/html"})
         self.assertEqual(r.status_code, 200)
         self.assertIn("<!DOCTYPE html>", r.text)
         self.assertIn("/ws", r.text)

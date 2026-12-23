@@ -825,10 +825,10 @@ class CommandPathIsReal(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertIn("ok", body)
-        self.assertIn("error", body, "the page reads `error` to explain a refusal")
+        self.assertIn("verdict", body)
 
     def test_the_page_is_served_with_the_dock_in_place(self) -> None:
-        html = self.http.get("/").text
+        html = self.http.get("/", headers={"Accept": "text/html"}).text
         for needle in ('id="dock"', 'id="drawer"', "hudDockSpecs", "hudDrawerActions", "setDrawer"):
             self.assertIn(needle, html, "%s never reached the served page" % needle)
 

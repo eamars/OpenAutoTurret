@@ -81,7 +81,7 @@ class ControlTraceRouteTest(unittest.TestCase):
         with TestClient(dead_app) as tc:
             r = tc.get("/api/control_trace")
         self.assertEqual(r.status_code, 503, r.text)
-        self.assertIn("not-running.sock", r.json()["error"])
+        self.assertIn("not-running.sock", r.json()["error"]["message"])
         self.assertNotIn("rows", r.json(), "an unreadable ring must not look like an empty one")
 
 

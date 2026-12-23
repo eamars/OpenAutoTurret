@@ -103,7 +103,7 @@ class ProfileListingTest(unittest.TestCase):
         self.assertFalse(r["ok"])
         # The reason must survive the relay: that string is the operator's only
         # explanation of why nothing changed.
-        self.assertIn("does_not_exist", r["error"])
+        self.assertIn("does_not_exist", r["error"]["message"])
 
 
 if __name__ == "__main__":

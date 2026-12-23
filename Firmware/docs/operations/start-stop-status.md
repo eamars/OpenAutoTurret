@@ -101,9 +101,11 @@ silently returns it to AUTO_ROAM is a change of intent made by the wrong party.
 
 ## Sending a command while it runs
 
-`POST /api/command` takes a body of the shape `{"command": ...}`. A payload shaped some other way is
-rejected by the request model with a validation list naming `body.command` -- that is a 422 from the
-web layer, not a controller refusal, and the two mean different things to whoever is debugging.
+`POST /api/command` takes `{"command": ..., "arg": ...}`; the commands and their arguments are in
+`GET /api/schema?path=/api/command`. A body shaped some other way is a 400 from the web layer
+(`unknown_field`, `missing_field`), and a command the controller refuses is a 409 `refused` with its
+reason: two different things to whoever is debugging. `?wait=2` holds the reply until the
+controller's verdict (ADR-009).
 
 The operator's mode override survives a stack restart only by accident: a homed activation ends in
 AUTO_ROAM by design, so if the operator parked the station on purpose, put it back and say so. A

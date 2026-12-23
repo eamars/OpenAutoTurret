@@ -22,6 +22,7 @@ The requested measurement point is a white diamond. No bore range is measured he
 """
 from __future__ import annotations
 
+from .agent_api import HEAD_LINKS, NOSCRIPT
 from .direction_contract import DIRECTION_JS
 
 # ---------------------------------------------------------------------------
@@ -2317,7 +2318,9 @@ async function startPane(pane) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const j = await r.json();
     if (r.status >= 400 || j.ok === false || j.running === false) {
-      paneSays(pane, false, j.error || ("HTTP " + r.status));
+      // An error is {error: {code, message}} (ADR-009); the preview's own state also has an `error` text.
+      const why = (j.error && j.error.message) || j.error || ("HTTP " + r.status);
+      paneSays(pane, false, why);
       return false;
     }
     pointPane(pane, j.epoch);
@@ -3474,11 +3477,11 @@ HUD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenAutoTurret — HUD</title>
+""" + HEAD_LINKS + """<title>OpenAutoTurret — HUD</title>
 <style>""" + HUD_CSS + """</style>
 </head>
 <body>
-<div id="viewport">
+""" + NOSCRIPT + """<div id="viewport">
   <!-- z=0 camera image. Whole frame always visible: the frame edge is a number the
        operator has to be able to read, so the video is contained, never cropped. -->
   <img id="video" alt="camera">

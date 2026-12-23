@@ -21,6 +21,11 @@ from typing import Callable, Optional
 
 log = logging.getLogger(__name__)
 
+#: The two answers this client makes up itself rather than relays. The API gives each its own
+#: status (503, 504), so they are named once, here.
+NOT_CONNECTED = "controld not connected"
+NO_ANSWER = "no response within timeout"
+
 from common.control_trace import MAX_FRAME
 from .protocol import (
     ResponseMessage,
@@ -138,7 +143,7 @@ class ControldClient:
         if not self.connected():
             # The gate never saw it, so nothing was queued. "rejected" answers the one question this
             # response answers, and the reason says why.
-            return ResponseMessage(command, ok=False, error="controld not connected",
+            return ResponseMessage(command, ok=False, error=NOT_CONNECTED,
                                    verdict="rejected")
         with self._cmd_lock:
             # Drain any stale responses from a previous (timed-out) send.
@@ -155,7 +160,7 @@ class ControldClient:
                 # refusal for a command that may have executed is the same lie in the other direction, and
                 # this field exists to stop exactly that. It stays None.
                 return ResponseMessage(
-                    command, ok=False, error="no response within timeout"
+                    command, ok=False, error=NO_ANSWER
                 )
 
     # -- internals ----------------------------------------------------------

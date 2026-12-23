@@ -27,6 +27,7 @@ import io
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -164,18 +165,23 @@ class Station:
             return np.asarray(Image.open(io.BytesIO(r.read())).convert("RGB")), meta
 
     def command(self, name: str, arg: str, timeout_s=5.0):
-        """(accepted, controld's reason), from the ack in the telemetry."""
-        seq = self.state().get("cmd_ack_seq")
-        req = urllib.request.Request(self.base + "/api/command", data=json.dumps({"command": name, "arg": arg}).encode(),
+        """(accepted, controld's reason): the API holds the reply for controld's verdict (ADR-009)."""
+        wait = min(float(timeout_s), 5.0)
+        req = urllib.request.Request(f"{self.base}/api/command?wait={wait:g}",
+                                     data=json.dumps({"command": name, "arg": arg}).encode(),
                                      headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=5).read()
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
-            s = self.state()
-            if s.get("cmd_ack_seq") != seq and s.get("cmd_ack_command") == name:
-                return s.get("cmd_ack_accepted") == 1, s.get("cmd_ack_reason", "")
-            time.sleep(0.1)
-        return False, "no answer from the station"
+        try:
+            with urllib.request.urlopen(req, timeout=wait + 5) as r:
+                body = json.load(r)
+        except urllib.error.HTTPError as refused:
+            try:
+                return False, json.load(refused)["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                return False, f"HTTP {refused.code}"
+        ack = body.get("ack")
+        if not ack:
+            return False, body.get("ack_note") or "no answer from the station"
+        return bool(ack.get("accepted")), ack.get("reason", "")
 
 
 def turret(state: dict):
