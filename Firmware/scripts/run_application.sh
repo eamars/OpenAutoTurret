@@ -397,6 +397,12 @@ if [ "$ACTION" = check ]; then
 fi
 exec 9>"$RUN/launcher.lock"
 flock -n 9 || { echo "A stack already owns $RUN" >&2; exit 1; }
+# The run dir stays whole while a stack lives. systemd-tmpfiles ages /tmp at 10 days and skips a
+# directory that is flock()ed; without this it removed launcher.pid and web.port from under a stack
+# 43 days up, and status, stop and the deploy no longer saw it (ADR-008 section 11). Shared: it
+# excludes nobody, and the children inherit it, so an orphaned stack keeps its files too.
+exec 10<"$RUN"
+flock -s -w 30 10 || echo "launcher: $RUN could not be locked against /tmp aging; its files may age out after 10 days" >&2
 if [ "$MODE" = hardware ] || [ "$MODE" = commission ] || [ "$MODE" = imu ] || [ "$MODE" = mixed-controller-commission ] || [ "$MODE" = establish-homing ] || [ "$MODE" = control-yaw ]; then
   exec 8>"/tmp/ota-motion-$(id -u).lock"
   flock -n 8 || { echo 'Another launcher owns station motion, including across runtime directories.' >&2; exit 1; }
